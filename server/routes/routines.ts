@@ -3,8 +3,10 @@ import { routineForViewer, routineRunVisible, routineVisible, type VisibleSet } 
 import { standInAmong } from "../host/stand-in-guard.ts";
 import type { RequestAuth } from "../request-auth.ts";
 import { routineModelRefusal, type RoutineModelChecks } from "../routine-input.ts";
+import { jsonWithin, SCRIPT_ARGS_BYTES } from "../routine-script.ts";
 import { routineLendRefusal } from "../routine-lending.ts";
 import { routineRunLimits } from "../routine-run-limits.ts";
+import { ScriptRunConflictError } from "../routine-script-runs.ts";
 import { routineHistoryFor, routineRunsFor } from "../routine-run-window.ts";
 import type { Routine, RoutineManager } from "../routines.ts";
 import { PASS, type RouteContext, type RouteHandler } from "./table.ts";
@@ -86,9 +88,26 @@ export function createRoutineRoutes(deps: RoutineRouteDeps): RouteHandler {
     }
     let routineMatch = path.match(/^\/api\/routines\/([\w-]+)\/run$/);
     if (routineMatch && method === "POST") {
-      const run = routines.runNow(routineMatch[1]!);
-      if (run && (deps.cloudHome ? deps.cloudOwnerSession(auth) : deps.ownerOrAdmin(auth))) deps.recordOwnerStartedRun(run.id);
-      return run ? json(res, 201, { run }) : json(res, 404, { error: "no such routine" });
+      const id = routineMatch[1]!;
+      const body = await readBody(req as IncomingMessage);
+      const hasArgs = Boolean(body && typeof body === "object" && !Array.isArray(body) && Object.hasOwn(body, "args") && (body as { args?: unknown }).args !== undefined);
+      let args;
+      if (hasArgs) {
+        const target = routines.routineHeld(id);
+        if (!target) return json(res, 404, { error: "no such routine" });
+        if (!target.script) return json(res, 400, { error: "Only scripted routines accept run args." });
+        const checked = jsonWithin((body as { args: unknown }).args, SCRIPT_ARGS_BYTES, "The script's args");
+        if (!checked.ok) return json(res, 400, { error: checked.error });
+        args = checked.value;
+      }
+      try {
+        const run = routines.runNow(id, undefined, args);
+        if (run && (deps.cloudHome ? deps.cloudOwnerSession(auth) : deps.ownerOrAdmin(auth))) deps.recordOwnerStartedRun(run.id);
+        return run ? json(res, 201, { run }) : json(res, 404, { error: "no such routine" });
+      } catch (error) {
+        if (error instanceof ScriptRunConflictError) return json(res, 409, { error: error.message });
+        throw error;
+      }
     }
     routineMatch = path.match(/^\/api\/routines\/([\w-]+)$/);
     if (routineMatch && method === "PATCH") {

@@ -14,7 +14,7 @@ import { isRoutineHoldCause } from "./routine-holds.ts";
 import { routinePushLine } from "./routine-push-line.ts";
 import { MAX_DATE_MS } from "./routine-intervals.ts";
 import { loadSchedule } from "./routine-schedules.ts";
-import { SCRIPT_USES_MAX } from "./routine-script.ts";
+import { jsonWithin, SCRIPT_ARGS_BYTES, SCRIPT_USES_MAX } from "./routine-script.ts";
 import { loadSkips } from "./routine-skips.ts";
 import { loadWakeRetries } from "./routine-wake-retry.ts";
 import type { Routine, RoutineGoalStatus, RoutinePackageStamp, RoutineRequestCommit, RoutineRequestReceipt, RoutineRun, RoutineTarget } from "./routines.ts";
@@ -204,7 +204,16 @@ export function loadRun(run: RoutineRun): RoutineRun {
     wakeRetries: loadWakeRetries(run.wakeRetries),
     wakeRetryUntil: instant(run.wakeRetryUntil),
   };
-  return withoutUndefined(loaded, ["laneId", "timeoutMinutes", "access", "deliver", "pushLine", "computer", "checkKey", "busyMs", "workedMs", "skipped", "wakeRetries", "wakeRetryUntil", "useLentComputer"]);
+  if (Object.hasOwn(run, "scriptArgs") && run.scriptArgs !== undefined) {
+    if (run.status === "queued") {
+      const checked = jsonWithin(run.scriptArgs, SCRIPT_ARGS_BYTES, "The script's args");
+      if (checked.ok) loaded.scriptArgs = checked.value;
+      else { Object.assign(loaded, { status: "failed", error: "Saved run args were invalid; run it again if needed.", attention: undefined, finishedAt: loaded.finishedAt ?? Date.now() } satisfies Partial<RoutineRun>); delete loaded.scriptArgs; }
+    } else delete loaded.scriptArgs;
+  }
+  if (run.parameterized === true && ["queued", "running", "waiting"].includes(loaded.status)) loaded.parameterized = true;
+  else delete loaded.parameterized;
+  return withoutUndefined(loaded, ["laneId", "timeoutMinutes", "access", "deliver", "pushLine", "computer", "checkKey", "busyMs", "workedMs", "skipped", "wakeRetries", "wakeRetryUntil", "useLentComputer", "scriptArgs", "parameterized"]);
 }
 
 const REQUEST_ACTIONS = new Set<RoutineRequestOperation["action"]>(["create", "update", "pause", "resume", "run_now", "delete"]);

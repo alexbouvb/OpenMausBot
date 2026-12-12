@@ -15,6 +15,7 @@ export function cloneRun(run: RoutineRun): RoutineRun {
     ...run,
     attachments: cloneAttachments(run.attachments),
     denials: run.denials ? [...run.denials] : undefined,
+    ...(run.scriptArgs === undefined ? {} : { scriptArgs: structuredClone(run.scriptArgs) }),
   };
 }
 

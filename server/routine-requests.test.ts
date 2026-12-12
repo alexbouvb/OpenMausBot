@@ -16,6 +16,7 @@ import {
   type RoutineToolDefinitionInput,
 } from "./routine-requests.ts";
 import { RoutineManager, type RoutineInput } from "./routines.ts";
+import { cleanScript } from "./routine-input.ts";
 import { routineRequestCardDataSchema } from "./routine-request-schemas.ts";
 import type { JsonValue } from "./schema.ts";
 import "./server-line-packs.ts";
@@ -293,6 +294,26 @@ describe("RoutineRequestService", () => {
       .toMatchObject({ state: "applied", resultId: run.result!.resultId });
     expect(routines.listRuns()).toHaveLength(1);
     expect(routines.routineRequestReceipt(run.requestId)).toBeNull();
+  });
+
+  it("refuses a card's Run now while a parameterized run holds that scripted routine, without starting a second run", async () => {
+    const { service, routines, store } = harness();
+    const routine = routines.create({
+      name: "Scripted",
+      prompt: "Run it",
+      botId: "bot-a",
+      enabled: false,
+      schedule: { type: "daily", time: "09:00", weekdays: [1] },
+      script: cleanScript({ code: "return { state: args };" }),
+    });
+    const active = routines.runNow(routine.id, undefined, { from: "card" })!;
+    const proposed = await service.propose({ botId: "bot-a", threadId: "thread-a", proposal: { action: "run_now", routineId: routine.id } });
+    const resolved = service.resolve({ botId: "bot-a", threadId: "thread-a", requestId: proposed.requestId, behavior: "allow" });
+    expect(resolved).toMatchObject({ claimed: true, state: "invalid" });
+    expect(resolved.state === "invalid" ? resolved.error : "").toContain("active parameterized run");
+    expect(routines.listRuns()).toHaveLength(1);
+    expect(store.messagesFor("thread-a").at(-1)?.card?.held).toContain("active parameterized run");
+    await routines.cancelRun(active.id);
   });
 
   it("does not report Full Access success when the scheduler commit fails", async () => {

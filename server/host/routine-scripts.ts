@@ -73,8 +73,9 @@ export function createRoutineScripts(deps: RoutineScriptsDeps): Pick<RoutineChec
       if (scriptSha256(script.code) !== script.sha256) {
         return scriptResult(routine, { ok: false, error: "The script's code no longer matches what was approved, so it did not run. Save it again to approve it." }, context.hold, at);
       }
+      const args = context.args !== undefined ? context.args : script.args;
       const outcome = await runScript({
-        code: script.code, ...(script.args === undefined ? {} : { args: script.args }), uses: script.uses, state: routine.scriptRun?.state ?? null,
+        code: script.code, ...(args === undefined ? {} : { args }), uses: script.uses, state: routine.scriptRun?.state ?? null,
         now: at, runs: routine.scriptRun?.runs ?? 0, tools: deps.tools(routine), owner: routine.botId, ...(deps.timeoutMs ? { timeoutMs: deps.timeoutMs } : {}),
       });
       return scriptResult(routine, outcome, context.hold, now());
